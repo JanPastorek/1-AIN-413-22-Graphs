@@ -38,14 +38,39 @@ function hubView(g, deg, k = 45) {
   const h = newGraph(false); top.forEach(i => addNode(h, g.nodes[i].id, g.nodes[i].label)); g.edges.forEach(e => { if (pos.has(e.u) && pos.has(e.v)) h.edges.push({ u: pos.get(e.u), v: pos.get(e.v), w: 1 }); });
   forceLayout(h); const ntag = {}; top.forEach((v, i) => ntag[i] = String(deg[v])); return { h, ntag };
 }
+function algBarabasiAlbert(g0, P) {
+  const n = Math.max(4, Math.min(RG_MAX_N, P.n | 0)), m = Math.max(1, Math.min(10, P.m | 0, n - 2)), r = rng(P.seed), steps = 28;
+  const g = newGraph(false); for (let i = 0; i < n; i++) addNode(g, '0|' + i, String(i));
+  const ends = []; const add = (u, v) => { g.edges.push({ u, v, w: 1 }); ends.push(u, v); };
+  for (let i = 0; i <= m; i++) for (let j = i + 1; j <= m; j++) add(i, j);
+  for (let t = m + 1; t < n; t++) { const T = new Set(); while (T.size < m) T.add(ends[Math.floor(r() * ends.length)]); for (const v of T) add(t, v); }
+  randomLayout(g, n);
+  const R = new Rec(); const e0 = m * (m + 1) / 2;
+  for (let s = 0; s <= steps; s++) {
+    const t = m + 1 + Math.round((n - m - 1) * s / steps), k = e0 + (t - m - 1) * m;
+    const deg = Array(t).fill(0), S = Array.from({ length: t }, () => new Set()); let tri = 0;
+    for (let i = 0; i < k; i++) { const { u, v } = g.edges[i]; for (const w of S[u]) if (S[v].has(w)) tri++; S[u].add(v); S[v].add(u); deg[u]++; deg[v]++; }
+    let wedges = 0; deg.forEach(d => wedges += d * (d - 1) / 2); const trans = wedges ? 3 * tri / wedges : 0;
+    const hubs = deg.map((d, i) => i).sort((a, b) => deg[b] - deg[a]).slice(0, 5); const nc = {}, ntag = {};
+    for (let i = 0; i < n; i++) nc[i] = i >= t ? 'iso' : 'small'; hubs.forEach(i => { nc[i] = 'giant'; ntag[i] = String(deg[i]); });
+    const rnd = gnm(t, Math.min(k, t * (t - 1) / 2), P.seed); const dr = Array(t).fill(0); rnd.edges.forEach(e => { dr[e.u]++; dr[e.v]++; });
+    const dmax = Math.max(...deg), oldest = deg[0]; const SR = Array.from({ length: t }, () => new Set()); let trR = 0; rnd.edges.forEach(({ u, v }) => { for (const w of SR[u]) if (SR[v].has(w)) trR++; SR[u].add(v); SR[v].add(u); }); let wR = 0; dr.forEach(d => wR += d * (d - 1) / 2);
+    const panel = table(['', 'BA(n, m)', 'G(n, m), same size'], [['vertices n', t, t], ['edges', k, rnd.edges.length], ['average degree', fmt(2 * k / t), fmt(2 * rnd.edges.length / t)], ['maximum degree', dmax, Math.max(...dr)], ['degree of vertex 0', oldest, dr[0]], ['transitivity (clustering)', fmt(trans), fmt(wR ? 3 * trR / wR : 0)]], 'compact num')
+      + h4('Degree distribution, log–log') + ccdfChart([{ deg }, { deg: dr }])
+      + '<p class="note">Solid: Barabási–Albert. Dashed: G(n, m) with the same n and number of edges. Preferential attachment gives a power-law tail, P(deg ≥ k) ≈ (m/k)², so the solid curve is close to a straight line; the random graph’s Poisson tail falls off a cliff. The oldest vertices become hubs: a vertex born at time s has degree about m·√(t/s).</p>';
+    R.line = s === 0 ? 0 : 1;
+    R.snap(s === 0 ? `Start: a complete graph on m + 1 = ${m + 1} vertices. Each new vertex will join m = ${m} existing vertices, chosen with probability proportional to their degree.` : `t = ${t} vertices, ${k} edges. The ${Math.min(5, t)} highest-degree vertices (hubs, tagged with their degree) are ${hubs.map(i => g.nodes[i].label).join(', ')}; the largest degree is ${dmax}, against about ${Math.max(...dr)} in G(n, m) of the same size.`, { graph: g, edgeLimit: k, nc, ntag, panel });
+  }
+  return { frames: R.frames, graph: g };
+}
 function algRealVsRandom(g0, P) {
-  const R = new Rec(); const real = airportGraph(); const sr = netSummary(real); const rnd = gnm(sr.n, sr.m, P.seed); const sg = netSummary(rnd);
+  const R = new Rec(); const real = airportGraph(); const sr = netSummary(real); const gn = Math.max(10, Math.min(3000, P.n | 0 || sr.n)), gm = Math.max(0, Math.min(gn * (gn - 1) / 2, P.m === undefined ? sr.m : P.m | 0)); const rnd = gnm(gn, gm, P.seed); const sg = netSummary(rnd);
   const rows = [['vertices n', sr.n, sg.n], ['edges m', sr.m, sg.m], ['average degree', sr.avg.toFixed(2), sg.avg.toFixed(2)], ['maximum degree', sr.dmax, sg.dmax], ['transitivity (clustering)', sr.trans.toFixed(3), sg.trans.toFixed(3)], ['triangles', sr.tri.toLocaleString(), sg.tri.toLocaleString()], ['largest component', sr.giant, sg.giant], ['average distance (giant)', sr.L.toFixed(2), sg.L.toFixed(2)]];
-  const panel = table(['', 'US airports', `G(n, m), seed ${P.seed}`], rows, 'compact num') + h4('Degree distribution, log–log') + ccdfChart([sr, sg]) + '<p class="note">Solid: airports. Dashed: G(n, m). A straight-ish airport curve over two decades is a heavy tail; the random graph’s tail falls off a cliff (Poisson). Same n and m, very different structure.</p>';
+  const panel = table(['', 'US airports', `G(n = ${sg.n}, m = ${sg.m}), seed ${P.seed}`], rows, 'compact num') + h4('Degree distribution, log–log') + ccdfChart([sr, sg]) + '<p class="note">Solid: airports. Dashed: G(n, m). A straight-ish airport curve over two decades is a heavy tail; the random graph’s tail falls off a cliff (Poisson). ' + (sg.n === sr.n && sg.m === sr.m ? 'Same n and m, very different structure.' : `Here G(n, m) has n = ${sg.n}, m = ${sg.m}; set them to 546 and 2781 to compare like with like.`) + '</p>';
   const a = hubView(real, sr.deg); const b = hubView(rnd, sg.deg);
   R.line = 0;
   R.snap(`US airports (course data: 546 airports, 2 781 routes). The board shows the 45 busiest airports and the routes among them; tags are degrees in the whole network. Hubs connect to each other densely.`, { graph: a.h, ntag: a.ntag, panel });
   R.line = 1;
-  R.snap(`A G(n, m) with the same n and m: the 45 highest-degree vertices barely touch each other. No hubs, almost no triangles, and the maximum degree is ${sg.dmax} instead of ${sr.dmax}.`, { graph: b.h, ntag: b.ntag, panel }, true);
+  R.snap(`${sg.n === sr.n && sg.m === sr.m ? 'A G(n, m) with the same n and m' : `A G(n, m) with n = ${sg.n}, m = ${sg.m}`}: the 45 highest-degree vertices barely touch each other. No hubs, almost no triangles, and the maximum degree is ${sg.dmax} instead of ${sr.dmax}.`, { graph: b.h, ntag: b.ntag, panel }, true);
   return { frames: R.frames, graph: a.h };
 }

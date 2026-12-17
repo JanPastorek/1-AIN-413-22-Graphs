@@ -216,16 +216,19 @@ const MODULES = [
   {
     key: 'random', num: 10, title: 'Random graphs and real networks', studio: 'Network forecast', anchor: 'Giant component, thresholds, Poisson degrees, clustering', own: true,
     algos: [
-      { key: 'gnp', name: 'Erdős–Rényi process G(n, p)', run: algRandom, own: true, params: [{ id: 'n', type: 'int', label: 'n', def: 160, min: 10, max: 300 }, { id: 'cmax', type: 'num', label: 'max average degree', def: 6, min: 1, max: 20 }, { id: 'seed', type: 'int', label: 'Seed', def: 7, min: 1, max: 9999 }] },
-      { key: 'real', name: 'US airports vs G(n, m)', run: algRealVsRandom, own: true, params: [{ id: 'seed', type: 'int', label: 'Seed for G(n, m)', def: 1, min: 1, max: 9999 }] },
+      { key: 'gnp', name: 'Erdős–Rényi process G(n, p)', run: algRandom, own: true, params: [{ id: 'n', type: 'int', label: 'n', def: 160, min: 10, max: 2000 }, { id: 'p', type: 'num', label: 'p (the process runs from 0 up to p)', def: 0.04, min: 0, max: 1, step: 'any' }, { id: 'seed', type: 'int', label: 'Seed', def: 7, min: 1, max: 9999 }] },
+      { key: 'gnm', name: 'Erdős–Rényi process G(n, m)', run: algGnmProcess, own: true, params: [{ id: 'n', type: 'int', label: 'n', def: 160, min: 10, max: 2000 }, { id: 'm', type: 'int', label: 'm (edges added one by one up to m)', def: 480, min: 0, max: 60000 }, { id: 'seed', type: 'int', label: 'Seed', def: 7, min: 1, max: 9999 }] },
+      { key: 'ba', name: 'Barabási–Albert preferential attachment', run: algBarabasiAlbert, own: true, legend: [['n', 'giant', 'hubs (5 highest degrees)'], ['n', 'small', 'vertices already added'], ['n', 'iso', 'not added yet']], params: [{ id: 'n', type: 'int', label: 'n (final number of vertices)', def: 150, min: 4, max: 2000 }, { id: 'm', type: 'int', label: 'm (edges of each new vertex)', def: 2, min: 1, max: 10 }, { id: 'seed', type: 'int', label: 'Seed', def: 7, min: 1, max: 9999 }] },
+      { key: 'real', name: 'US airports vs G(n, m)', run: algRealVsRandom, own: true, params: [{ id: 'n', type: 'int', label: 'n of G(n, m) (airports: 546)', def: 546, min: 10, max: 3000 }, { id: 'm', type: 'int', label: 'm of G(n, m) (routes: 2781)', def: 2781, min: 0, max: 100000 }, { id: 'seed', type: 'int', label: 'Seed for G(n, m)', def: 1, min: 1, max: 9999 }] },
     ],
     legend: [['n', 'giant', 'largest component'], ['n', 'small', 'other components'], ['n', 'iso', 'isolated']],
     tasks: [
-      { tag: 'Lab', text: 'Step through c = 0 … 6. At which c does the largest component exceed 10% of the vertices? Repeat with three seeds and with n = 40 and n = 300. Describe how the transition sharpens with n.' },
+      { tag: 'Lab', text: 'Step through p = 0 … 0.04 (n = 160). At which p does the largest component exceed 10% of the vertices, and what is (n − 1)p there? Repeat with three seeds and with n = 40 and n = 300. Describe how the transition sharpens with n.' },
       { tag: 'Proof', text: 'With indicator variables, show E[#triangles] = C(n,3)p³ and E[#isolated] = n(1 − p)ⁿ⁻¹. With c = (n−1)p fixed, what happens to each as n grows? Compare with the table in the lab.' },
       { tag: 'Data', text: 'In G(n, p) the clustering coefficient is about p, the density. Use the table below: for each real network compute C/p. Which networks are furthest from G(n, p), and what mechanism (triadic closure, geography, hierarchy) would you blame?' },
-      { tag: 'Predict', text: 'For US air transportation (546 airports, average degree ≈ 10.2), predict the giant-component fraction and average path length of a G(n, p) with the same n and m. Then simulate n = 300, c ≈ 10 here and compare with the data row.' },
+      { tag: 'Predict', text: 'For US air transportation (546 airports, average degree ≈ 10.2), predict the giant-component fraction and average path length of a G(n, p) with the same n and m. Then simulate n = 300, p ≈ 10/299 ≈ 0.033 here (or G(n, m) with n = 300, m = 1500) and compare with the data row.' },
       { tag: 'Data', text: 'Run <b>US airports vs G(n, m)</b>. Same n and m, yet the maximum degree is 153 against about 20, and transitivity 0.31 against 0.02. Read the log–log degree plot and explain what “heavy tail” means. Which model would you try next (preferential attachment, configuration model)?', setup: { algo: 'real' } },
+      { tag: 'Lab', text: 'Run <b>Barabási–Albert preferential attachment</b> with n = 300 and m = 2 or m = 5 (m = 5 gives about the airports’ average degree 10). Compare its maximum degree and its log–log degree plot with G(n, m) and with the airports. Which features of the airport network does preferential attachment explain, and which (look at the transitivity) does it still miss?', setup: { algo: 'ba' } },
     ],
     refs: [['W', '§8.5']],
   },

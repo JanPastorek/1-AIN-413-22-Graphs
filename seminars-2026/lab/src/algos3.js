@@ -91,7 +91,7 @@ function sparkChart(points, theory, xmax, xlab, ylab, marks = []) {
   const w = 300, h = 150, l = 34, b = 26, t = 10, r = 10; const X = x => l + (w - l - r) * x / xmax, Y = y => t + (h - t - b) * (1 - y);
   let s = `<svg class="mini" viewBox="0 0 ${w} ${h}" role="img" aria-label="${ylab} against ${xlab}">`;
   for (let y = 0; y <= 1.0001; y += 0.5) s += `<line class="gl" x1="${l}" x2="${w - r}" y1="${Y(y)}" y2="${Y(y)}"/><text class="tk" x="${l - 4}" y="${Y(y) + 3}" text-anchor="end">${y}</text>`;
-  for (let x = 0; x <= xmax + 1e-9; x += Math.max(1, Math.round(xmax / 5))) s += `<text class="tk" x="${X(x)}" y="${h - b + 13}" text-anchor="middle">${x}</text>`;
+  const xstep = xmax >= 5 ? Math.max(1, Math.round(xmax / 5)) : xmax / 4; for (let i = 0, x = 0; x <= xmax + 1e-9; i++, x = i * xstep) s += `<text class="tk" x="${X(x)}" y="${h - b + 13}" text-anchor="middle">${xmax >= 5 ? x : +x.toPrecision(2)}</text>`;
   for (const m of marks) if (m.x <= xmax) s += `<line class="mk" x1="${X(m.x)}" x2="${X(m.x)}" y1="${t}" y2="${h - b}"/><text class="tk" x="${X(m.x) + 3}" y="${t + 9}">${m.label}</text>`;
   if (theory) { let d = ''; for (let i = 0; i <= 120; i++) { const x = xmax * i / 120; d += (i ? 'L' : 'M') + X(x).toFixed(1) + ',' + Y(theory(x)).toFixed(1); } s += `<path class="th" d="${d}"/>`; }
   if (points.length) { s += `<path class="ob" d="${points.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join('')}"/>`; const p = points[points.length - 1]; s += `<circle class="obp" cx="${X(p[0])}" cy="${Y(p[1])}" r="3.5"/>`; }
@@ -107,31 +107,48 @@ function degreeHistogram(deg, c) {
   let d = ''; cnt.forEach((x, k) => { const y = h - b - (h - b - 8) * pois(k) / top; d += (k ? 'L' : 'M') + (l + k * bw + bw / 2).toFixed(1) + ',' + y.toFixed(1); }); s += `<path class="th" d="${d}"/></svg>`;
   return s;
 }
-function algRandom(g0, P) {
-  const n = Math.max(2, Math.min(300, P.n | 0)), cmax = P.cmax, R = new Rec(), rand = rng(P.seed);
-  const g = newGraph(false); for (let i = 0; i < n; i++) addNode(g, '0|' + i, String(i));
-  const pmax = Math.min(1, cmax / (n - 1)); const pairs = [];
-  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const r = rand(); if (r < pmax) pairs.push([r, i, j]); }
-  pairs.sort((a, b) => a[0] - b[0]); g.edges = pairs.map(([r, u, v]) => ({ u, v, w: 1 }));
-  forceLayout(g, undefined, n > 150 ? 160 : 260, 7, false);
-  const parent = g.nodes.map((v, i) => i), size = Array(n).fill(1); const find = x => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
-  let k = 0; const pts = []; const steps = 28; const deg = Array(n).fill(0); const S = g.nodes.map(() => new Set()); let tri = 0;
-  for (let s = 0; s <= steps; s++) {
-    const c = cmax * s / steps, p = Math.min(1, c / (n - 1));
-    while (k < pairs.length && pairs[k][0] < p) { const [, u, v] = pairs[k]; for (const w of S[u]) if (S[v].has(w)) tri++; S[u].add(v); S[v].add(u); deg[u]++; deg[v]++; const a = find(u), b = find(v); if (a !== b) { if (size[a] < size[b]) { parent[a] = b; size[b] += size[a]; } else { parent[b] = a; size[a] += size[b]; } } k++; }
+/* One random-graph process: edges are added in the given order; at step s the first cut[s] edges are present. */
+function erProcess(n, g, cut, o) {
+  const R = new Rec(); const parent = g.nodes.map((v, i) => i), size = Array(n).fill(1); const find = x => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  let k = 0; const pts = []; const deg = Array(n).fill(0); const S = g.nodes.map(() => new Set()); let tri = 0;
+  cut.forEach((target, s) => {
+    while (k < target) { const { u, v } = g.edges[k]; for (const w of S[u]) if (S[v].has(w)) tri++; S[u].add(v); S[v].add(u); deg[u]++; deg[v]++; const a = find(u), b = find(v); if (a !== b) { if (size[a] < size[b]) { parent[a] = b; size[b] += size[a]; } else { parent[b] = a; size[a] += size[b]; } } k++; }
     const roots = new Map(); for (let i = 0; i < n; i++) { const r = find(i); roots.set(r, (roots.get(r) || 0) + 1); }
     const sizes = [...roots.entries()].sort((a, b) => b[1] - a[1]); const giant = sizes[0][0]; const frac = sizes[0][1] / n; const second = sizes[1] ? sizes[1][1] : 0;
-    pts.push([c, frac]);
+    const x = o.x(s, k); pts.push([x, frac]);
     const nc = {}; for (let i = 0; i < n; i++) { const r = find(i); nc[i] = r === giant && sizes[0][1] > 1 ? 'giant' : size[r] === 1 && deg[i] === 0 ? 'iso' : 'small'; }
     let wedges = 0; deg.forEach(d => wedges += d * (d - 1) / 2); const trans = wedges ? 3 * tri / wedges : 0;
-    const iso = deg.filter(d => d === 0).length;
-    const panel = table(['', 'observed', 'G(n,p) prediction'], [['average degree c = (n−1)p', fmt(2 * k / n), fmt(c)], ['largest component / n', fmt(frac), fmt(giantTheory(c))], ['second-largest component', second, c < 1 ? 'O(log n)' : c > 1 ? 'O(log n)' : 'Θ(n^{2/3})'], ['isolated vertices', iso, fmt(n * Math.pow(1 - p, n - 1))], ['triangles', tri, fmt(n * (n - 1) * (n - 2) / 6 * p * p * p)], ['transitivity (clustering)', fmt(trans), fmt(p)]], 'compact')
-      + h4('Giant component: observed (line) vs theory') + sparkChart(pts, giantTheory, cmax, 'average degree c', 'fraction', [{ x: 1, label: 'c = 1' }, { x: Math.log(n), label: 'ln n' }])
-      + h4('Degree distribution vs Poisson(c)') + degreeHistogram(deg, 2 * k / n);
-    const phase = c < 0.9 ? 'Subcritical: only small tree-like components.' : c < 1.15 ? 'Near the critical point c = 1: components merge rapidly.' : c < Math.log(n) ? 'Supercritical: one giant component, still some isolated vertices.' : 'Past c = ln n: isolated vertices disappear and the graph becomes connected with high probability.';
-    R.line = s === 0 ? 0 : 1; R.snap(`p = ${p.toFixed(4)}, c = ${c.toFixed(2)}. ${phase}`, { graph: g, edgeLimit: k, nc, panel });
-  }
+    const iso = deg.filter(d => d === 0).length; const p = o.p(s, k), c = (n - 1) * p;
+    const panel = table(['', 'observed', o.model + ' prediction'], [['edges m', k, fmt(p * n * (n - 1) / 2)], ['average degree', fmt(2 * k / n), fmt(c)], ['largest component / n', fmt(frac), fmt(giantTheory(c))], ['second-largest component', second, c < 1 ? 'O(log n)' : c > 1 ? 'O(log n)' : 'Θ(n^{2/3})'], ['isolated vertices', iso, fmt(n * Math.pow(1 - p, n - 1))], ['triangles', tri, fmt(n * (n - 1) * (n - 2) / 6 * p * p * p)], ['transitivity (clustering)', fmt(trans), fmt(p)]], 'compact')
+      + h4('Giant component: observed (line) vs theory') + sparkChart(pts, xx => giantTheory(o.cOf(xx)), o.xmax, o.xlab, 'fraction', o.marks)
+      + h4('Degree distribution vs Poisson') + degreeHistogram(deg, 2 * k / n);
+    const phase = c < 0.9 ? 'Subcritical: only small tree-like components.' : c < 1.15 ? 'Near the critical point (average degree 1): components merge rapidly.' : c < Math.log(n) ? 'Supercritical: one giant component, still some isolated vertices.' : 'Past the connectivity threshold: isolated vertices disappear and the graph becomes connected with high probability.';
+    R.line = s === 0 ? 0 : 1; R.snap(`${o.msg(s, k)} ${phase}`, { graph: g, edgeLimit: k, nc, panel });
+  });
   return { frames: R.frames, graph: g };
+}
+/* Large random graphs: fewer force iterations so that n up to 2000 still lays out in a second or two. */
+function randomLayout(g, n) { forceLayout(g, undefined, n > 1000 ? 30 : n > 500 ? 60 : n > 150 ? 160 : 260, 7, false); }
+const RG_MAX_N = 2000, RG_MAX_EDGES = 60000;
+function algRandom(g0, P) {
+  const n = Math.max(2, Math.min(RG_MAX_N, P.n | 0)), pAsked = Math.max(0, Math.min(1, +P.p || 0)), pmax = Math.min(pAsked, RG_MAX_EDGES / (n * (n - 1) / 2)), rand = rng(P.seed), steps = 28;
+  const g = newGraph(false); for (let i = 0; i < n; i++) addNode(g, '0|' + i, String(i));
+  const pairs = []; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const r = rand(); if (r < pmax) pairs.push([r, i, j]); }
+  pairs.sort((a, b) => a[0] - b[0]); g.edges = pairs.map(([r, u, v]) => ({ u, v, w: 1 }));
+  randomLayout(g, n);
+  const ps = Array.from({ length: steps + 1 }, (_, s) => pmax * s / steps);
+  const cut = []; let k = 0; ps.forEach(p => { while (k < pairs.length && pairs[k][0] < p) k++; cut.push(k); });
+  return erProcess(n, g, cut, { model: 'G(n,p)', x: s => ps[s], p: s => ps[s], cOf: x => (n - 1) * x, xmax: pmax || 1, xlab: 'p',
+    marks: [{ x: 1 / n, label: '1/n' }, { x: Math.log(n) / n, label: 'ln n / n' }],
+    msg: (s, k) => `p = ${+ps[s].toPrecision(3)} (n = ${n}): ${k} edges.${pmax < pAsked ? ` (p is capped at ${+pmax.toPrecision(3)} so that the drawing has at most about ${RG_MAX_EDGES.toLocaleString()} edges.)` : ''}` });
+}
+function algGnmProcess(g0, P) {
+  const n = Math.max(2, Math.min(RG_MAX_N, P.n | 0)), N = n * (n - 1) / 2, m = Math.max(0, Math.min(N, RG_MAX_EDGES, P.m | 0)), steps = 28;
+  const g = gnm(n, m, P.seed); randomLayout(g, n);
+  const cut = Array.from({ length: steps + 1 }, (_, s) => Math.round(m * s / steps));
+  return erProcess(n, g, cut, { model: 'G(n,m)', x: (s, k) => k, p: (s, k) => k / N, cOf: x => 2 * x / n, xmax: m || 1, xlab: 'edges m',
+    marks: [{ x: n / 2, label: 'n/2' }, { x: n * Math.log(n) / 2, label: '½ n ln n' }],
+    msg: (s, k) => `m = ${k} of ${m} edges (n = ${n}, p = m / C(n,2) = ${+(k / N).toPrecision(3)}).` });
 }
 
 /* ---------- domination ---------- */
